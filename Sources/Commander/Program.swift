@@ -1,5 +1,3 @@
-import Foundation
-
 /// Describes a `ParsableCommand` so the lightweight ``Program`` router can
 /// resolve `argv` without instantiating the command immediately.
 public struct CommandDescriptor: Sendable {
@@ -112,31 +110,46 @@ public struct Program: Sendable {
     /// - Throws: ``CommanderProgramError`` when the path or arguments are
     ///   invalid.
     public func resolve(commandLine: [String]) throws -> CommandInvocation {
-        try self.validateConfiguration()
-        guard !commandLine.isEmpty else {
-            throw CommanderProgramError.missingCommand
-        }
-        return try self.resolve(arguments: Array(commandLine.dropFirst()))
+        try self.resolve(commandLine.dropFirst())
     }
 
-    /// Walks the command tree from an argument tail whose first token is the
-    /// root command.
+    /// Resolves an argument tail starting with the root command.
     public func resolve(arguments: [String]) throws -> CommandInvocation {
-        try self.validateConfiguration()
-        var args = arguments
-        guard let commandName = args.first else {
+        try self.resolve(arguments[...])
+    }
+
+    private func resolve(_ arguments: ArraySlice<String>) throws -> CommandInvocation {
+        if let configurationError {
+            throw configurationError
+        }
+        var remaining = arguments
+        guard let commandName = remaining.popFirst() else {
             throw CommanderProgramError.missingCommand
         }
-        guard var descriptor = descriptorLookup[commandName] else {
+        guard var descriptor = self.descriptorLookup[commandName] else {
             throw CommanderProgramError.unknownCommand(commandName)
         }
-        args.removeFirst()
-        var remainingArguments = args
+
         var commandPath = [commandName]
-        descriptor = try self.resolveDescriptor(descriptor, arguments: &remainingArguments, path: &commandPath)
+        while !descriptor.subcommands.isEmpty {
+            if let token = remaining.first, token.first != "-" {
+                guard let child = descriptor.subcommands.first(where: { $0.name == token }) else {
+                    throw CommanderProgramError.unknownSubcommand(command: descriptor.name, name: token)
+                }
+                remaining.removeFirst()
+                descriptor = child
+            } else if let name = descriptor.defaultSubcommandName,
+                      let child = descriptor.subcommands.first(where: { $0.name == name })
+            {
+                descriptor = child
+            } else {
+                throw CommanderProgramError.missingSubcommand(command: descriptor.name)
+            }
+            commandPath.append(descriptor.name)
+        }
         let parser = CommandParser(signature: descriptor.signature)
         do {
-            let parsed = try parser.parse(arguments: remainingArguments)
+            let parsed = try parser.parse(arguments: Array(remaining))
             return CommandInvocation(descriptor: descriptor, parsedValues: parsed, path: commandPath)
         } catch let error as CommanderError {
             throw CommanderProgramError.parsingError(error)
@@ -148,12 +161,6 @@ public struct Program: Sendable {
     /// name that matches a root command should be removed.
     public func resolve(argv: [String]) throws -> CommandInvocation {
         try self.resolve(commandLine: argv)
-    }
-
-    private func validateConfiguration() throws {
-        if let configurationError {
-            throw configurationError
-        }
     }
 
     private static func configurationError(
@@ -201,51 +208,5 @@ public struct Program: Sendable {
         guard name.isEmpty || name.hasPrefix("-") else { return nil }
         let displayPath = path.map { $0.isEmpty ? "<empty>" : $0 }.joined(separator: " ")
         return .invalidCommandName(path: displayPath, name: name)
-    }
-
-    private func resolveDescriptor(
-        _ descriptor: CommandDescriptor,
-        arguments: inout [String],
-        path: inout [String]) throws -> CommandDescriptor
-    {
-        guard !descriptor.subcommands.isEmpty else {
-            return descriptor
-        }
-
-        if arguments.isEmpty {
-            if let defaultChild = lookupDefaultSubcommand(for: descriptor) {
-                path.append(defaultChild.name)
-                return try self.resolveDescriptor(defaultChild, arguments: &arguments, path: &path)
-            }
-            throw CommanderProgramError.missingSubcommand(command: descriptor.name)
-        }
-
-        let nextToken = arguments[0]
-        if nextToken.isCommanderOptionToken {
-            if let defaultChild = lookupDefaultSubcommand(for: descriptor) {
-                path.append(defaultChild.name)
-                return try self.resolveDescriptor(defaultChild, arguments: &arguments, path: &path)
-            }
-            throw CommanderProgramError.missingSubcommand(command: descriptor.name)
-        }
-
-        guard let match = descriptor.subcommands.first(where: { $0.name == nextToken }) else {
-            throw CommanderProgramError.unknownSubcommand(command: descriptor.name, name: nextToken)
-        }
-        arguments.removeFirst()
-        path.append(match.name)
-        return try self.resolveDescriptor(match, arguments: &arguments, path: &path)
-    }
-
-    private func lookupDefaultSubcommand(for descriptor: CommandDescriptor) -> CommandDescriptor? {
-        guard let name = descriptor.defaultSubcommandName else { return nil }
-        return descriptor.subcommands.first(where: { $0.name == name })
-    }
-}
-
-extension String {
-    fileprivate var isCommanderOptionToken: Bool {
-        guard let first = self.first else { return false }
-        return first == "-"
     }
 }

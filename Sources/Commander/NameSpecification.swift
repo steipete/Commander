@@ -40,16 +40,12 @@ public enum NameSpecification: Sendable {
         switch self {
         case .automatic:
             [.long(Self.normalize(defaultLabel))]
-        case let .short(char):
+        case let .short(char), let .customShort(char, _):
             [.short(char)]
-        case let .longName(name):
+        case let .longName(name), let .customLong(name):
             [.long(name)]
         case .shortAndLong:
-            [.short(Self.firstCharacter(in: defaultLabel)), .long(Self.normalize(defaultLabel))]
-        case let .customShort(char, _):
-            [.short(char)]
-        case let .customLong(name):
-            [.long(name)]
+            [.short(defaultLabel.first ?? "x"), .long(Self.normalize(defaultLabel))]
         }
     }
 
@@ -85,34 +81,17 @@ public enum NameSpecification: Sendable {
                 continue
             }
 
-            let isUpper = uppercase.contains(scalar)
-            let isDigit = digits.contains(scalar)
-
-            if isUpper {
-                if index > 0 {
-                    let previous = scalars[index - 1]
-                    let prevIsLowerOrDigit = lowercase.contains(previous) || digits.contains(previous)
-                    if prevIsLowerOrDigit {
-                        appendHyphenIfNeeded()
-                    } else if uppercase.contains(previous), index + 1 < scalars.count {
-                        let next = scalars[index + 1]
-                        if lowercase.contains(next) {
-                            appendHyphenIfNeeded()
-                        }
-                    }
+            if uppercase.contains(scalar), index > 0 {
+                let previous = scalars[index - 1]
+                let endsAcronym = uppercase.contains(previous) && index + 1 < scalars.count
+                    && lowercase.contains(scalars[index + 1])
+                if lowercase.contains(previous) || digits.contains(previous) || endsAcronym {
+                    appendHyphenIfNeeded()
                 }
-                output.append(contentsOf: String(scalar).lowercased())
-            } else if isDigit {
-                output.append(Character(scalar))
-            } else {
-                output.append(contentsOf: String(scalar).lowercased())
             }
+            output.append(contentsOf: String(scalar).lowercased())
         }
 
         return output.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
-    }
-
-    private static func firstCharacter(in label: String) -> Character {
-        label.first ?? "x"
     }
 }

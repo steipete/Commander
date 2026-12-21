@@ -42,8 +42,7 @@ public struct CommandDescription: Sendable {
     }
 }
 
-/// Helper for building ``CommandDescription`` values while staying on the main
-/// actor (useful when you need to query `@MainActor` state).
+/// Builds a command description synchronously on the caller’s executor.
 @MainActor
 public enum MainActorCommandDescription {
     public nonisolated static func describe(_ build: () -> CommandDescription) -> CommandDescription {

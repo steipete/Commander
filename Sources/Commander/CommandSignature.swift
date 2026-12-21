@@ -1,7 +1,3 @@
-import Foundation
-
-// MARK: - Command Signature & Definitions
-
 /// Declarative description of all options, flags, and positional arguments
 /// associated with a command or reusable option group.
 public struct CommandSignature: Sendable {
@@ -29,7 +25,6 @@ public struct CommandSignature: Sendable {
         self.options = options
         self.flags = flags
         self.optionGroups = optionGroups
-        // Hand-built signatures keep today's shape: direct arguments, then groups.
         self.argumentOrder = arguments.indices.map { .direct($0) } + optionGroups.indices.map { .group($0) }
     }
 
@@ -53,15 +48,11 @@ public struct CommandSignature: Sendable {
     /// on a superclass are included before wrappers stored on the subclass.
     public static func describe(_ command: some Any) -> CommandSignature {
         var signature = CommandSignature()
-        Self.inspect(value: command, into: &signature)
-        return signature
-    }
 
-    private static func inspect(value: Any, into signature: inout CommandSignature) {
         // Mirror.children lists only stored properties declared on that class.
         // Inherited wrappers are on superclassMirror, from the root type down.
         var hierarchy: [Mirror] = []
-        var current: Mirror? = Mirror(reflecting: value)
+        var current: Mirror? = Mirror(reflecting: command)
         while let mirror = current {
             hierarchy.append(mirror)
             current = mirror.superclassMirror
@@ -69,14 +60,11 @@ public struct CommandSignature: Sendable {
 
         for mirror in hierarchy.reversed() {
             for child in mirror.children {
-                guard let label = child.label else { continue }
-                if let registrable = child.value as? CommanderMetadata {
-                    registrable.register(label: label, signature: &signature)
-                } else if let optionGroup = child.value as? CommanderOptionGroup {
-                    optionGroup.register(label: label, signature: &signature)
-                }
+                guard let label = child.label, let metadata = child.value as? CommanderMetadata else { continue }
+                metadata.register(label: label, signature: &signature)
             }
         }
+        return signature
     }
 }
 
@@ -85,6 +73,7 @@ extension CommandSignature {
     /// signature. Useful when building help output or agent metadata;
     /// ``CommandParser`` applies this normalization automatically.
     public func flattened() -> CommandSignature {
+        guard !self.optionGroups.isEmpty else { return self }
         var combinedArguments: [ArgumentDefinition] = []
         var combinedOptions = self.options
         var combinedFlags = self.flags
@@ -250,13 +239,7 @@ public enum ArgumentParsingStrategy: Sendable, Equatable {
     case remaining
 }
 
-// MARK: - Commander Metadata Protocols
-
 protocol CommanderMetadata {
-    func register(label: String, signature: inout CommandSignature)
-}
-
-protocol CommanderOptionGroup {
     func register(label: String, signature: inout CommandSignature)
 }
 
