@@ -832,3 +832,31 @@ func `program errors on unknown subcommand`() {
         _ = try program.resolve(argv: ["peekaboo", "list", "apps"])
     }
 }
+
+@Test
+func `default chains preserve the argument tail and reject unknown children`() throws {
+    let leaf = CommandDescriptor(
+        name: "run", abstract: "", discussion: nil, signature: CommandSignature().withStandardRuntimeFlags())
+    let group = CommandDescriptor(
+        name: "jobs", abstract: "", discussion: nil, signature: CommandSignature(),
+        subcommands: [leaf], defaultSubcommandName: "run")
+    let root = CommandDescriptor(
+        name: "tool", abstract: "", discussion: nil, signature: CommandSignature(),
+        subcommands: [group], defaultSubcommandName: "jobs")
+    let program = Program(descriptors: [root])
+
+    #expect(try program.resolve(arguments: ["tool"]).path == ["tool", "jobs", "run"])
+    #expect(try program.resolve(arguments: ["tool", "jobs", "-vj"]).parsedValues.flags == ["verbose", "jsonOutput"])
+    #expect(throws: CommanderProgramError.unknownSubcommand(command: "tool", name: "typo")) {
+        _ = try program.resolve(arguments: ["tool", "typo"])
+    }
+}
+
+@Test
+func `short options distinguish a separate value from an empty attached value`() throws {
+    let parser = CommandParser(signature: CommandSignature(options: [
+        .make(label: "define", names: [.short("D")], joinedShortNames: ["D"]),
+    ]))
+    let values = try parser.parse(arguments: ["-D", "one", "-D=", "-D==two"])
+    #expect(values.options["define"] == ["one", "", "=two"])
+}

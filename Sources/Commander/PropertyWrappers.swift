@@ -1,5 +1,3 @@
-import Foundation
-
 /// Declares a named option (short/long) that can parse arbitrary value types.
 @propertyWrapper
 public struct Option<Value: ExpressibleFromArgument>: CommanderMetadata {
@@ -12,16 +10,7 @@ public struct Option<Value: ExpressibleFromArgument>: CommanderMetadata {
     /// Accesses the parsed value, trapping when the option was never bound and
     /// does not default to an optional type.
     public var wrappedValue: Value {
-        get {
-            if let storage {
-                return storage
-            }
-            if Value.self is OptionalProtocol.Type {
-                // swiftlint:disable:next force_cast
-                return (Any?.none as! Value)
-            }
-            fatalError("Commander option '\(Value.self)' accessed before being bound")
-        }
+        get { boundValue(self.storage, kind: "option") }
         set {
             self.storage = newValue
         }
@@ -45,11 +34,7 @@ public struct Option<Value: ExpressibleFromArgument>: CommanderMetadata {
         help: String? = nil,
         parsing: OptionParsingStrategy = .singleValue)
     {
-        self.storage = nil
-        self.nameSpecifications = [name]
-        self.help = help
-        self.hasDefaultValue = false
-        self.parsing = parsing
+        self.init(names: [name], help: help, parsing: parsing)
     }
 
     public init(
@@ -65,26 +50,22 @@ public struct Option<Value: ExpressibleFromArgument>: CommanderMetadata {
     }
 
     public func register(label: String, signature: inout CommandSignature) {
-        let resolvedLabel = Self.sanitize(label)
+        let resolvedLabel = propertyLabel(label)
         let resolvedNames = self.nameSpecifications.flatMap { $0.resolve(defaultLabel: resolvedLabel) }
         let definition = OptionDefinition(
             label: resolvedLabel,
             names: resolvedNames,
             help: help,
-            isOptional: InputRequirement.isOptional(Value.self, hasDefaultValue: self.hasDefaultValue),
+            isOptional: self.hasDefaultValue || Value.self is OptionalProtocol.Type,
             parsing: self.parsing,
             joinedShortNames: Set(self.nameSpecifications.compactMap(\.joinedShortName)))
         signature.append(.option(definition))
-    }
-
-    private static func sanitize(_ label: String) -> String {
-        label.hasPrefix("_") ? String(label.dropFirst()) : label
     }
 }
 
 extension Option: Sendable where Value: Sendable {}
 
-/// Declares a positional argument, optionally optional.
+/// Declares a positional argument.
 @propertyWrapper
 public struct Argument<Value: ExpressibleFromArgument>: CommanderMetadata {
     private var storage: Value?
@@ -95,16 +76,7 @@ public struct Argument<Value: ExpressibleFromArgument>: CommanderMetadata {
     /// Accesses the parsed value, trapping when the argument is mandatory and
     /// was never bound.
     public var wrappedValue: Value {
-        get {
-            if let storage {
-                return storage
-            }
-            if Value.self is OptionalProtocol.Type {
-                // swiftlint:disable:next force_cast
-                return (Any?.none as! Value)
-            }
-            fatalError("Commander argument '\(Value.self)' accessed before being bound")
-        }
+        get { boundValue(self.storage, kind: "argument") }
         set {
             self.storage = newValue
         }
@@ -133,17 +105,13 @@ public struct Argument<Value: ExpressibleFromArgument>: CommanderMetadata {
     }
 
     public func register(label: String, signature: inout CommandSignature) {
-        let resolvedLabel = Self.sanitize(label)
+        let resolvedLabel = propertyLabel(label)
         let definition = ArgumentDefinition(
             label: resolvedLabel,
             help: help,
-            isOptional: InputRequirement.isOptional(Value.self, hasDefaultValue: self.hasDefaultValue),
+            isOptional: self.hasDefaultValue || Value.self is OptionalProtocol.Type,
             parsing: self.parsing)
         signature.append(.argument(definition))
-    }
-
-    private static func sanitize(_ label: String) -> String {
-        label.hasPrefix("_") ? String(label.dropFirst()) : label
     }
 }
 
@@ -158,9 +126,7 @@ public struct Flag: CommanderMetadata, Sendable {
     private let help: String?
 
     public init(wrappedValue: Bool = false, name: NameSpecification = .automatic, help: String? = nil) {
-        self.wrappedValue = wrappedValue
-        self.nameSpecifications = [name]
-        self.help = help
+        self.init(wrappedValue: wrappedValue, names: [name], help: help)
     }
 
     public init(wrappedValue: Bool = false, names: [NameSpecification], help: String? = nil) {
@@ -170,23 +136,19 @@ public struct Flag: CommanderMetadata, Sendable {
     }
 
     public func register(label: String, signature: inout CommandSignature) {
-        let resolvedLabel = Self.sanitize(label)
+        let resolvedLabel = propertyLabel(label)
         let definition = FlagDefinition(
             label: resolvedLabel,
             names: nameSpecifications.flatMap { $0.resolve(defaultLabel: resolvedLabel) },
             help: self.help)
         signature.append(.flag(definition))
     }
-
-    private static func sanitize(_ label: String) -> String {
-        label.hasPrefix("_") ? String(label.dropFirst()) : label
-    }
 }
 
 /// Provides nested Commander metadata so you can keep related parameters
 /// together while still registering them with the parent command.
 @propertyWrapper
-public struct OptionGroup<Group: CommanderParsable>: CommanderOptionGroup {
+public struct OptionGroup<Group: CommanderParsable>: CommanderMetadata {
     public var wrappedValue: Group
 
     public init() {
@@ -197,7 +159,7 @@ public struct OptionGroup<Group: CommanderParsable>: CommanderOptionGroup {
         self.wrappedValue = wrappedValue
     }
 
-    public func register(label: String, signature: inout CommandSignature) {
+    public func register(label _: String, signature: inout CommandSignature) {
         let groupSignature = CommandSignature.describe(self.wrappedValue)
         signature.append(.group(groupSignature))
     }
@@ -205,13 +167,19 @@ public struct OptionGroup<Group: CommanderParsable>: CommanderOptionGroup {
 
 extension OptionGroup: Sendable where Group: Sendable {}
 
-// MARK: - Optional detection
+private func propertyLabel(_ label: String) -> String {
+    label.hasPrefix("_") ? String(label.dropFirst()) : label
+}
 
 private protocol OptionalProtocol {}
 extension Optional: OptionalProtocol {}
 
-private enum InputRequirement {
-    static func isOptional(_ type: (some Any).Type, hasDefaultValue: Bool) -> Bool {
-        hasDefaultValue || type is OptionalProtocol.Type
+private func boundValue<Value>(_ storage: Value?, kind: String) -> Value {
+    if let storage {
+        return storage
     }
+    if Value.self is OptionalProtocol.Type, let empty = Any?.none as? Value {
+        return empty
+    }
+    fatalError("Commander \(kind) '\(Value.self)' accessed before being bound")
 }

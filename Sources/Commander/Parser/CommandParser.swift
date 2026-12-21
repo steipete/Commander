@@ -1,5 +1,3 @@
-import Foundation
-
 /// Parsed representation of `argv` after running ``CommandParser``.
 public struct ParsedValues: Sendable, Equatable {
     public var positional: [String]
@@ -38,10 +36,6 @@ public struct CommandParser: Sendable {
             optionShortNames: nameLookups.optionShortNames,
             joinedOptionShortNames: joinedOptionShortNames,
             flagShortNames: nameLookups.flagShortNames)
-        let shortTokenContext = ShortTokenContext(
-            optionLookup: nameLookups.options,
-            flagLookup: nameLookups.flags,
-            tokens: tokens)
         var positional: [String] = []
         var options: [String: [String]] = [:]
         var flags = Set<String>()
@@ -67,12 +61,26 @@ public struct CommandParser: Sendable {
                     throw CommanderError.unknownOption(token.rawValue)
                 }
             case let .short(body):
-                try Self.consumeShortToken(
-                    body,
-                    context: shortTokenContext,
-                    index: &index,
-                    options: &options,
-                    flags: &flags)
+                if let name = body.first, let definition = nameLookups.options[.short(name)],
+                   body.count == 1 || definition.joinedShortNames.contains(name)
+                {
+                    let suffix = body.dropFirst()
+                    let value = suffix.first == "=" ? suffix.dropFirst() : suffix
+                    let consumed = try Self.consumeOption(
+                        definition,
+                        displayName: "-\(name)",
+                        attachedValue: suffix.isEmpty ? nil : String(value),
+                        tokens: tokens,
+                        index: &index)
+                    options[definition.label, default: []].append(contentsOf: consumed)
+                } else {
+                    for name in body {
+                        guard let label = nameLookups.flags[.short(name)] else {
+                            throw CommanderError.unknownOption("-\(name)")
+                        }
+                        flags.insert(label)
+                    }
+                }
             case let .argument(value):
                 positional.append(value)
             case .terminator:
@@ -84,12 +92,6 @@ public struct CommandParser: Sendable {
         try self.validate(positional: positional, options: options)
 
         return ParsedValues(positional: positional, options: options, flags: flags)
-    }
-
-    private struct ShortTokenContext {
-        let optionLookup: [CommandNameKey: OptionDefinition]
-        let flagLookup: [CommandNameKey: String]
-        let tokens: [Token]
     }
 
     private func validate(positional: [String], options: [String: [String]]) throws {
@@ -112,58 +114,6 @@ public struct CommandParser: Sendable {
     private static func displayName(for definition: OptionDefinition) -> String {
         let preferredName = definition.names.first(where: { !$0.isAlias }) ?? definition.names.first
         return preferredName.map { CommandNameKey($0).spelling } ?? definition.label
-    }
-
-    private static func consumeShortToken(
-        _ body: String,
-        context: ShortTokenContext,
-        index: inout Int,
-        options: inout [String: [String]],
-        flags: inout Set<String>) throws
-    {
-        guard let firstName = body.first else {
-            throw CommanderError.unknownOption("-")
-        }
-        let firstNameKey = CommandNameKey.short(firstName)
-
-        if body.count == 1 {
-            if let definition = context.optionLookup[firstNameKey] {
-                let consumed = try Self.consumeOption(
-                    definition,
-                    displayName: "-\(firstName)",
-                    attachedValue: nil,
-                    tokens: context.tokens,
-                    index: &index)
-                options[definition.label, default: []].append(contentsOf: consumed)
-            } else if let flagLabel = context.flagLookup[firstNameKey] {
-                flags.insert(flagLabel)
-            } else {
-                throw CommanderError.unknownOption("-\(firstName)")
-            }
-            return
-        }
-
-        if let definition = context.optionLookup[firstNameKey], definition.joinedShortNames.contains(firstName) {
-            var attachedValue = String(body.dropFirst())
-            if attachedValue.first == "=" {
-                attachedValue.removeFirst()
-            }
-            let consumed = try Self.consumeOption(
-                definition,
-                displayName: "-\(firstName)",
-                attachedValue: attachedValue,
-                tokens: context.tokens,
-                index: &index)
-            options[definition.label, default: []].append(contentsOf: consumed)
-            return
-        }
-
-        for name in body {
-            guard let flagLabel = context.flagLookup[.short(name)] else {
-                throw CommanderError.unknownOption("-\(name)")
-            }
-            flags.insert(flagLabel)
-        }
     }
 
     private static func consumeOption(

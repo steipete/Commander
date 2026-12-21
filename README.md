@@ -1,4 +1,4 @@
-# Commander 🎛️ — Swift-first parsing, zero forks
+# Commander
 
 <p align="center">
   <img src="assets/commander.png" alt="Commander overview" width="1100">
@@ -11,134 +11,48 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green?style=for-the-badge" alt="MIT License"></a>
 </p>
 
-**Swift-first parsing. Total command over your CLI.**<br>
-**One signature. Infinite tooling.**<br>
-**All the ergonomics, none of the forks.**
+Commander is a Swift library for describing commands, routing subcommands and parsing arguments. It returns `ParsedValues` with raw strings and flag labels. Your executable handles help, converts values, binds them to command instances and runs the command.
 
-Commander is Peekaboo's Swift-native command-line framework. It combines declarative property wrappers, a lightweight parser/router, and runtime helpers that integrate tightly with async/await + approachable concurrency.
+## Getting started
 
-**Platform story:** Commander targets the platforms we actively test: macOS, Linux, and Apple simulators (iOS/tvOS/watchOS/visionOS). Windows and Android builds are not supported or exercised in CI, so we no longer advertise them.
+With a local Commander checkout next to your Swift package, add `.package(path: "../Commander")` to the package dependencies and `.product(name: "Commander", package: "Commander")` to your executable target's dependencies.
 
-## Highlights
-
-- **Property-wrapper ergonomics** – `@Option`, `@Argument`, `@Flag`, and `@OptionGroup` mirror the Swift Argument Parser API but simply register metadata. You keep writing declarative commands while Commander handles parsing and validation centrally.
-- **Command signatures everywhere** – `CommandSignature` reflects every option/flag/argument so docs, help output, agent metadata, and tests all rely on the exact same definitions.
-- **Source-of-truth metadata** – `CommandDescription` replaces the old ArgumentParser `CommandConfiguration`, giving us Commander-native builders for abstracts, discussions, versions, and subcommand trees.
-- **Standard runtime options** – Every command gets `-v/--verbose`, `--json-output`, and `--log-level <trace|verbose|debug|info|warning|error|critical>` automatically so you can control logging without touching each command file.
-- **Program router** – `Program.resolve(argv:)` walks the descriptor tree (root command → subcommand → default subcommand) and produces a `CommandInvocation` with parsed values and the fully-qualified path.
-- **Binder APIs** – `CommanderCLIBinder` (living in PeekabooCLI) shows how to hydrate existing command structs by conforming them to `CommanderBindableCommand`. This keeps runtime logic untouched while swapping in Commander incrementally.
-- **Approachable concurrency ready** – the package builds in Swift 6 language mode, with CI exercising Xcode 27's Swift toolchain on macOS and Swift 6.3.3 on Linux so dependents get concurrency-checked APIs without an ArgumentParser compatibility shim.
-
-## Getting Started
-
-Add Commander as a local dependency (it currently lives in `/Commander` inside the Peekaboo repo):
-
-```swift
-// Package.swift
-dependencies: [
-    .package(path: "../Commander"),
-    // ...
-],
-targets: [
-    .executableTarget(
-        name: "my-cli",
-        dependencies: [
-            .product(name: "Commander", package: "Commander")
-        ]
-    )
-]
-```
-
-Then declare your command using the familiar property-wrapper style:
+For example, put this in the `main.swift` of an executable named `capture`.
 
 ```swift
 import Commander
 
-@MainActor
-struct ScreenshotCommand: ParsableCommand {
+struct Capture {
     @Argument(help: "Output path") var path: String
     @Option(help: "Target display index") var display: Int?
-    @Flag(help: "Emit JSON output") var json = false
-
-    static var commandDescription = CommandDescription(
-        commandName: "capture",
-        abstract: "Capture a screenshot"
-    )
-
-    mutating func run() async throws {
-        // perform work…
-    }
+    @Flag(help: "Emit JSON") var json = false
 }
+
+let signature = CommandSignature.describe(Capture())
+let parser = CommandParser(signature: signature)
+let values = try parser.parse(arguments: Array(CommandLine.arguments.dropFirst()))
+print(values.positional, values.options, values.flags.sorted())
 ```
 
-Then run it like any SwiftPM executable:
-
-```bash
-$ swift run capture --display 1 --json /tmp/screen.png
+```sh
+swift run capture --display 1 --json screen.png
+# ["screen.png"] ["display": ["1"]] ["json"]
 ```
 
-Commander handles `--help`, flag parsing, and error messages based on the metadata in your struct.
+To route several commands, build `CommandDescriptor` values and pass them to `Program(descriptors:)`. Use `resolve(commandLine:)` for the full process command line or `resolve(arguments:)` when you have already removed the executable name. See [Building CLIs](Sources/Commander/Commander.docc/BuildingCLIs.md) for an example.
 
-If you need more control over how parsed values reach your command type, conform to `CommanderBindableCommand` and use the helper APIs (`decodeOption`, `makeFocusOptions`, etc.). PeekabooCLI's window/agent commands are good examples.
-
-By default the runtime injects the standard logging flags mentioned above; you can flip verbosity with `-v` or set an explicit level via `--log-level warning` (overrides environment variables like `PEEKABOO_LOG_LEVEL`).
-
-### Command Metadata
-
-Every `ParsableCommand` publishes a `CommandDescription`. The helper `MainActorCommandDescription.describe { ... }` builder keeps metadata construction on the main actor while staying nonisolated at the call-site:
-
-```swift
-@MainActor
-struct AgentCommand: ParsableCommand {
-    nonisolated(unsafe) static var commandDescription: CommandDescription {
-        MainActorCommandDescription.describe {
-            CommandDescription(
-                commandName: "agent",
-                abstract: "Run a Peekaboo automation agent",
-                subcommands: [Serve.self, List.self],
-                defaultSubcommand: Serve.self
-            )
-        }
-    }
-}
-```
-
-Commander caches these descriptions and feeds them to the router, `peekaboo learn`, and the documentation/export tooling, so the CLI, agents, and MCP metadata all stay in sync without an ArgumentParser compatibility shim.
-
-## Documentation
-
-Commander ships with a DocC catalog at `Sources/Commander/Commander.docc`. Generate the developer documentation (including the new articles) with:
-
-```bash
-swift package --disable-sandbox generate-documentation \
-  --package-path Commander \
-  --target Commander \
-  --output-path .build/Commander.doccarchive \
-  --transform-for-static-hosting \
-  --hosting-base-path commander-docs
-```
-
-The resulting archive can be previewed locally in Xcode or hosted via GitHub Pages and Peekaboo's internal doc ingesters.
-
-## Repository Layout
-
-- `Sources/Commander` – Core types (property wrappers, tokenizer, parser, program descriptors, metadata helpers).
-- `Tests/CommanderTests` – Unit tests for the parser/router, tokenizer edge cases, and `CommandDescription` metadata. Run them with `swift test --package-path Commander`.
-
-## Options & Flags Support
-
-Commander mirrors the ergonomics of Swift Argument Parser while keeping the parsing logic centralized. Key building blocks:
+## Options and flags
 
 | Wrapper | Description | Notable Parameters |
 | --- | --- | --- |
 | `@Argument` | Positional values. Commander automatically enforces optionals/non-optionals and rejects excess values. | `help`, `parsing` (`singleValue`, `remaining`) |
 | `@Option` | Named options (supports short, long, and custom spellings). Non-optional values without a default are required. | `name`, `names`, `parsing` (`singleValue`, `upToNextOption`, `remaining`) |
-| `@Flag` | Boolean switches. Commander automatically wires both short & long spellings. | `name`, `names`, `help` |
+| `@Flag` | A Boolean switch. Defaults to a long name. Use `.shortAndLong` for both spellings. | `name`, `names`, `help` |
 | `@OptionGroup` | Reusable sets of options/flags (e.g., focus/window option structs). | – |
 
-Every command automatically gets the standard runtime flags `--verbose` / `-v` and `--json-output`, courtesy of `CommandSignature.withStandardRuntimeFlags()`.
+Call `signature.withStandardRuntimeFlags()` to add `-v`/`--verbose`, `-j`/`--json` (aliases `--json-output` and `--jsonOutput`), and `--log-level` (alias `--logLevel`). Avoid registering the same spellings twice.
 
-Need compatibility spellings (like `--json-output` alongside `--json`)? Use the alias helpers so Commander’s help output only shows the canonical names while the parser still accepts every variant:
+When rendering help, filter names with `isAlias` to display only the primary spellings. All names on the same definition parse into one label.
 
 ```swift
 let jsonFlag = FlagDefinition.make(
@@ -153,12 +67,10 @@ let jsonFlag = FlagDefinition.make(
 )
 ```
 
-`aliasLong` / `aliasShort` behave exactly like the regular cases during parsing, but Commander omits them from generated help text and metadata exports so your CLI docs stay concise. Keep every compatibility spelling on the same definition: separate argument, option, or flag definitions must have unique semantic labels, including definitions flattened from option groups.
-
 `OptionParsingStrategy` mirrors the most common CLI behaviors:
 
 - `singleValue`: exactly one argument follows the option (default).
-- `upToNextOption`: consume all values until the next option/flag (perfect for `--include foo bar`).
+- `upToNextOption`: consume all values until the next option/flag (e.g. `--include foo bar`).
 - `remaining`: consume every raw token after the option, including option-looking values and `--`.
 
 Positional arguments consume one token by default. Declare every required positional before the first optional positional so omitted values remain unambiguous. The final positional can opt into `@Argument(parsing: .remaining)` when a command intentionally accepts multiple values; all other commands reject trailing arguments instead of silently ignoring them.
@@ -172,8 +84,15 @@ Direct `OptionDefinition` and `FlagDefinition` values must declare at least one 
 before parsing, including long names containing `=` and the short name `-`, which are reserved for attached values and the
 bare option terminator.
 
-For advanced scenarios, `CommanderBindableValues` gives you helpers (`decodeOption`, `requireOption`, `makeWindowOptions`, etc.) so existing command types can conform to `CommanderBindableCommand` and hydrate themselves from parsed values without rewriting runtime logic.
+## Development
+
+See [platform support](docs/multiplatform.md) for deployment targets and CI coverage. Run tests and generate the [DocC catalog](Sources/Commander/Commander.docc) from the repository root.
+
+```sh
+swift test
+swift package --disable-sandbox generate-documentation --target Commander --output-path .build/Commander.doccarchive
+```
 
 ## License
 
-Commander is released under the MIT license. Refer to `LICENSE` for details.
+[MIT](LICENSE)

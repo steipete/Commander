@@ -29,9 +29,9 @@ jobs:
 
       - name: Install Swift toolchain (Linux)
         if: runner.os == 'Linux'
-        uses: SwiftyLab/setup-swift@38f54a76b70d989321de9dc7c840618c08cf56e9 # v1.14.0
+        uses: SwiftyLab/setup-swift@d60245579ea3836a3f2fa65ebbe1e8891d577c76 # v1.14.2
         with:
-          swift-version: '6.3.3'
+          swift-version: '6.4.4'
 
       - name: Build
         run: swift build --build-tests

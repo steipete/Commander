@@ -145,3 +145,24 @@ func `signature validation does not require invocation arguments`() {
         try signature.validate()
     }
 }
+
+@Test
+func `unbound optional wrappers return nil and retain explicit assignments`() {
+    var option = Option<Int?>()
+    var argument = Argument<String?>()
+    #expect(option.wrappedValue == nil)
+    #expect(argument.wrappedValue == nil)
+    option.wrappedValue = 4
+    argument.wrappedValue = "file"
+    #expect(option.wrappedValue == 4)
+    #expect(argument.wrappedValue == "file")
+    option.wrappedValue = nil
+    #expect(option.wrappedValue == nil)
+}
+
+@Test
+func `automatic names split acronyms digits and separators`() {
+    var signature = CommandSignature()
+    Flag(name: .shortAndLong).register(label: "_url2HTTPServer__Port", signature: &signature)
+    #expect(signature.flags.first?.names == [.short("u"), .long("url2-http-server-port")])
+}

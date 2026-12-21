@@ -1,39 +1,17 @@
 # Building CLIs with Commander
 
-Commander mirrors Swift Argument Parser's ergonomics but is tuned for Peekaboo's
-agent workloads. Follow these steps to publish a command that participates in the
-runtime router and is fully documented.
+Use a command instance to describe inputs, then route arguments to the matching signature.
 
 ## Define the command
 
 ```swift
 import Commander
 
-@MainActor
-struct Screenshot: ParsableCommand {
-    @Option(help: "App bundle identifier or friendly name")
-    var app: String
-
-    @Flag(help: "Emit JSON instead of human-readable output")
-    var json: Bool = false
-
-    static var commandDescription: CommandDescription {
-        CommandDescription(
-            commandName: "screenshot",
-            abstract: "Capture the active window or a specific app",
-            discussion: "Wraps ScreenCaptureService with guardrails",
-            subcommands: [])
-    }
-
-    mutating func run() async throws {
-        // bridge into PeekabooCore services here
-    }
+struct Screenshot {
+    @Option(help: "App name") var app: String
+    @Flag(help: "Emit JSON") var json = false
 }
 ```
-
-Property wrappers automatically register themselves with ``CommandSignature`` via
-reflection, so the parser knows which flags, options, or positional arguments to
-expect.
 
 A non-optional `@Option` without a default value is required. Use an optional value
 or provide a default when callers may omit the option; Commander records that
@@ -51,12 +29,16 @@ arrays explicitly, direct arguments precede the supplied groups.
 
 ## Route subcommands
 
-Aggregate commands by constructing a ``Program`` with ``CommandDescriptor``
-values derived from your `ParsableCommand` types.
+For an invocation such as `tool screenshot --app Finder`, register the command name and signature together.
 
 ```swift
-let descriptors = [Screenshot.descriptor(), Agent.descriptor()]
-let program = Program(descriptors: descriptors)
+let signature = CommandSignature.describe(Screenshot())
+let screenshot = CommandDescriptor(
+    name: "screenshot",
+    abstract: "Capture an app window",
+    discussion: nil,
+    signature: signature)
+let program = Program(descriptors: [screenshot])
 let invocation = try program.resolve(commandLine: CommandLine.arguments)
 ```
 
@@ -75,7 +57,7 @@ signature consumers can run the same definition checks without parsing values:
 try signature.validate()
 ```
 
-Within a signature, argument, option, and flag labels are unique semantic keys.
+Labels must be unique within each category of arguments, options or flags.
 Put compatibility spellings on one option or flag definition with `aliasLong` or
 `aliasShort`; declaring a second definition with the same label is rejected even
 when its spelling differs. Required positional arguments must precede optional
@@ -88,17 +70,3 @@ attached values and the bare option terminator.
 When validation runs through `Program`, an invalid signature is reported as an
 `invalidCommandSignature` error with the complete nested command path. Direct
 signature and parser callers receive the same typed `CommanderError` reason.
-
-## Generate documentation
-
-From the Commander folder run the DocC plugin:
-
-```bash
-swift package --disable-sandbox generate-documentation \
-  --package-path Commander \
-  --target Commander \
-  --output-path .build/Commander.doccarchive
-```
-
-You can publish the resulting archive via Xcode's DocC preview, host it with
-GitHub Pages, or ingest it into Peekaboo's agent help system.
