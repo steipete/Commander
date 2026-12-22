@@ -89,8 +89,9 @@ Positional arguments consume one token by default. Declare every required positi
 
 Reflected class commands include inherited wrappers before subclass wrappers. Positional arguments inside option groups keep the group's declaration position, including before a final `remaining` argument. Explicitly constructed `CommandSignature` values keep their direct arguments before the supplied option groups.
 
-Long options accept attached values such as `--output=-dash`. Short options only accept joined values when they opt in
-explicitly, for example `@Option(name: .customShort("D", allowingJoined: true)) var define: String?` accepts `-Ddebug`.
+For `singleValue` and `upToNextOption`, attach text that starts with a dash using `=`, as in `--output=-dash` or `--text="- milk"`. The shell removes the quotes in `--text "- milk"`, so Commander classifies the separate `- milk` token as a short option or flag pack. This behavior is unchanged from 0.3.1. Negative numbers such as `--x -10` still work as separate values unless a declared short option or flag combination matches the token.
+
+Short options only accept joined values when they opt in explicitly. For example, `@Option(name: .customShort("D", allowingJoined: true)) var define: String?` accepts `-Ddebug`.
 Direct `OptionDefinition` and `FlagDefinition` values must declare at least one non-empty name, and every entry in
 `joinedShortNames` must refer to a short spelling on that same option. Signature validation rejects unreachable metadata
 before parsing, including long names containing `=` and the short name `-`, which are reserved for attached values and the
