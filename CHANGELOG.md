@@ -4,8 +4,16 @@ All notable changes to Commander will be documented in this file.
 
 ## Unreleased
 
+## [0.4.0] - 2026-12-22
+
+**Highlights:** Commander rejects blank option values by default. If your command uses `--title=""` to clear a title, declare `@Option(allowsEmptyValues: true)` for that option.
+
 ### Fixed
 - Reject each missing option value, even on repeated and optional multi-value options. Single and multi-value options now reject blank strings by default. Use `allowsEmptyValues: true` for intentional blanks. Raw `remaining` values still pass through unchanged.
+
+### Compatibility
+
+As in 0.3.1, `--text "- milk"` fails for a single or multi-value option. Use `--text="- milk"` to pass the literal text. For `upToNextOption`, the parser now reports a missing value for `--text` before it tries to parse `- milk` as short flags. A negative number such as `--x -10` still works unless the command defines a matching short option or flag combination.
 
 ## [0.3.1] - 2026-11-15
 
