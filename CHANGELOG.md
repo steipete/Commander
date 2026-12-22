@@ -4,6 +4,9 @@ All notable changes to Commander will be documented in this file.
 
 ## Unreleased
 
+### Fixed
+- Reject each missing option value, even on repeated and optional multi-value options. Single and multi-value options now reject blank strings by default. Use `allowsEmptyValues: true` for intentional blanks. Raw `remaining` values still pass through unchanged.
+
 ## [0.3.1] - 2026-11-15
 
 **Highlights:** Inherited command fields are now included, and positional arguments retain declaration order across option groups.

@@ -855,8 +855,82 @@ func `default chains preserve the argument tail and reject unknown children`() t
 @Test
 func `short options distinguish a separate value from an empty attached value`() throws {
     let parser = CommandParser(signature: CommandSignature(options: [
-        .make(label: "define", names: [.short("D")], joinedShortNames: ["D"]),
+        OptionDefinition(label: "define", names: [.short("D")], joinedShortNames: ["D"], allowsEmptyValues: true),
     ]))
     let values = try parser.parse(arguments: ["-D", "one", "-D=", "-D==two"])
     #expect(values.options["define"] == ["one", "", "=two"])
+}
+
+@Test
+func `blank option values fail before routing a read or write`() {
+    let signature = CommandSignature(
+        options: [
+            .make(label: "account", names: [.long("account"), .aliasLong("user")]),
+            .make(
+                label: "file",
+                names: [.short("f"), .long("file")],
+                parsing: .upToNextOption,
+                joinedShortNames: ["f"]),
+        ],
+        flags: [.make(label: "json", names: [.long("json")])])
+    let commands = ["read", "write"].map {
+        CommandDescriptor(name: $0, abstract: "", discussion: nil, signature: signature)
+    }
+    let program = Program(descriptors: commands)
+    for command in commands {
+        for flag in ["--account", "--user", "--file", "-f"] {
+            for invalid in [[flag], [flag, "--json"], [flag, ""], [flag, " \t"], [flag + "="], [flag + "=\n"]] {
+                #expect(throws: CommanderProgramError.parsingError(.missingValue(option: flag))) {
+                    _ = try program.resolve(arguments: [command.name, flag, "first"] + invalid)
+                }
+            }
+        }
+    }
+}
+
+@Test
+func `each multi-value occurrence needs a value`() {
+    for optional in [true, false] {
+        for strategy in [OptionParsingStrategy.upToNextOption, .remaining] {
+            let parser = CommandParser(signature: CommandSignature(options: [
+                .make(label: "list", names: [.long("list")], isOptional: optional, parsing: strategy),
+            ]))
+            #expect(throws: CommanderError.missingValue(option: "--list")) {
+                _ = try parser.parse(arguments: ["--list"])
+            }
+            if strategy == .upToNextOption {
+                for tail in [["--list"], ["--list", "--"], [" "]] {
+                    #expect(throws: CommanderError.missingValue(option: "--list")) {
+                        _ = try parser.parse(arguments: ["--list", "first"] + tail)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Test
+func `raw tails and nonblank values preserve whitespace`() throws {
+    let parser = CommandParser(signature: CommandSignature(options: [
+        .make(label: "path", names: [.long("path")]),
+        .make(label: "rest", names: [.long("rest")], parsing: .remaining),
+    ]))
+    let values = try parser.parse(arguments: ["--path", " file ", "--rest", "", " ", "--", "--help"])
+    #expect(values.options["path"] == [" file "])
+    #expect(values.options["rest"] == ["", " ", "--", "--help"])
+}
+
+@Test
+func `explicit blank values are opt-in without allowing missing values`() throws {
+    struct Selection {
+        @Option(allowsEmptyValues: true) var title: String?
+        @Option(name: .long("caption"), allowsEmptyValues: true) var subtitle = "default"
+        @Option(names: [.short("m"), .long("message")], allowsEmptyValues: true) var message: String
+    }
+    let parser = CommandParser(signature: .describe(Selection()))
+    let values = try parser.parse(arguments: ["--title=", "--caption", " ", "-m", ""])
+    #expect(values.options == ["title": [""], "subtitle": [" "], "message": [""]])
+    #expect(throws: CommanderError.missingValue(option: "--title")) {
+        _ = try parser.parse(arguments: ["-m", "value", "--title"])
+    }
 }

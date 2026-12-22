@@ -6,6 +6,7 @@ Use a command instance to describe inputs, then route arguments to the matching 
 
 ```swift
 import Commander
+import Foundation
 
 struct Screenshot {
     @Option(help: "App name") var app: String
@@ -16,7 +17,9 @@ struct Screenshot {
 A non-optional `@Option` without a default value is required. Use an optional value
 or provide a default when callers may omit the option; Commander records that
 distinction in ``OptionDefinition/isOptional`` and rejects missing required options
-before command code can access an unbound wrapper.
+before command code can access an unbound wrapper. Each occurrence needs a value.
+Single and multi-value options reject blank strings unless the command declares
+`allowsEmptyValues: true`. The `remaining` strategy passes raw strings through.
 
 ``CommandParser`` flattens nested ``OptionGroup`` signatures automatically. Direct
 parser callers can pass `CommandSignature.describe(command)` without separately
@@ -39,7 +42,18 @@ let screenshot = CommandDescriptor(
     discussion: nil,
     signature: signature)
 let program = Program(descriptors: [screenshot])
-let invocation = try program.resolve(commandLine: CommandLine.arguments)
+let arguments = Array(CommandLine.arguments.dropFirst())
+if arguments == ["--help"] || arguments == ["screenshot", "--help"] {
+    print("Usage: tool screenshot --app NAME [--json]")
+} else {
+    do {
+        let invocation = try program.resolve(arguments: arguments)
+        print(invocation.path)
+    } catch {
+        FileHandle.standardError.write(Data("error: \(error)\n".utf8))
+        exit(2)
+    }
+}
 ```
 
 An invocation contains the resolved descriptor, raw ``ParsedValues``, and the

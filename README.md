@@ -21,6 +21,7 @@ For example, put this in the `main.swift` of an executable named `capture`.
 
 ```swift
 import Commander
+import Foundation
 
 struct Capture {
     @Argument(help: "Output path") var path: String
@@ -28,10 +29,19 @@ struct Capture {
     @Flag(help: "Emit JSON") var json = false
 }
 
-let signature = CommandSignature.describe(Capture())
-let parser = CommandParser(signature: signature)
-let values = try parser.parse(arguments: Array(CommandLine.arguments.dropFirst()))
-print(values.positional, values.options, values.flags.sorted())
+let arguments = Array(CommandLine.arguments.dropFirst())
+if arguments.prefix(while: { $0 != "--" }).contains(where: { $0 == "--help" || $0 == "-h" }) {
+    print("Usage: capture [--display INDEX] [--json] PATH")
+} else {
+    let parser = CommandParser(signature: .describe(Capture()))
+    do {
+        let values = try parser.parse(arguments: arguments)
+        print(values.positional, values.options, values.flags.sorted())
+    } catch {
+        FileHandle.standardError.write(Data("error: \(error)\n".utf8))
+        exit(2)
+    }
+}
 ```
 
 ```sh
@@ -72,6 +82,8 @@ let jsonFlag = FlagDefinition.make(
 - `singleValue`: exactly one argument follows the option (default).
 - `upToNextOption`: consume all values until the next option/flag (e.g. `--include foo bar`).
 - `remaining`: consume every raw token after the option, including option-looking values and `--`.
+
+An optional option can be omitted. Once supplied, each occurrence needs a value, even when the same option appeared earlier. The `singleValue` and `upToNextOption` strategies reject empty and whitespace-only values, including `--file=`. Nonblank strings keep their original whitespace. For a command where a blank string has a defined meaning, such as clearing a title, use `@Option(allowsEmptyValues: true)` or set `allowsEmptyValues: true` on the option definition. The `remaining` strategy preserves raw strings, including blanks, for forwarding.
 
 Positional arguments consume one token by default. Declare every required positional before the first optional positional so omitted values remain unambiguous. The final positional can opt into `@Argument(parsing: .remaining)` when a command intentionally accepts multiple values; all other commands reject trailing arguments instead of silently ignoring them.
 
