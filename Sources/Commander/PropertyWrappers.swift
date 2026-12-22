@@ -6,6 +6,7 @@ public struct Option<Value: ExpressibleFromArgument>: CommanderMetadata {
     private let help: String?
     private let hasDefaultValue: Bool
     private let parsing: OptionParsingStrategy
+    private var allowsEmptyValues = false
 
     /// Accesses the parsed value, trapping when the option was never bound and
     /// does not default to an optional type.
@@ -49,6 +50,36 @@ public struct Option<Value: ExpressibleFromArgument>: CommanderMetadata {
         self.parsing = parsing
     }
 
+    public init(
+        wrappedValue: Value,
+        name: NameSpecification = .automatic,
+        help: String? = nil,
+        parsing: OptionParsingStrategy = .singleValue,
+        allowsEmptyValues: Bool)
+    {
+        self.init(wrappedValue: wrappedValue, name: name, help: help, parsing: parsing)
+        self.allowsEmptyValues = allowsEmptyValues
+    }
+
+    public init(
+        name: NameSpecification = .automatic,
+        help: String? = nil,
+        parsing: OptionParsingStrategy = .singleValue,
+        allowsEmptyValues: Bool)
+    {
+        self.init(names: [name], help: help, parsing: parsing, allowsEmptyValues: allowsEmptyValues)
+    }
+
+    public init(
+        names: [NameSpecification],
+        help: String? = nil,
+        parsing: OptionParsingStrategy = .singleValue,
+        allowsEmptyValues: Bool)
+    {
+        self.init(names: names, help: help, parsing: parsing)
+        self.allowsEmptyValues = allowsEmptyValues
+    }
+
     public func register(label: String, signature: inout CommandSignature) {
         let resolvedLabel = propertyLabel(label)
         let resolvedNames = self.nameSpecifications.flatMap { $0.resolve(defaultLabel: resolvedLabel) }
@@ -58,7 +89,8 @@ public struct Option<Value: ExpressibleFromArgument>: CommanderMetadata {
             help: help,
             isOptional: self.hasDefaultValue || Value.self is OptionalProtocol.Type,
             parsing: self.parsing,
-            joinedShortNames: Set(self.nameSpecifications.compactMap(\.joinedShortName)))
+            joinedShortNames: Set(self.nameSpecifications.compactMap(\.joinedShortName)),
+            allowsEmptyValues: self.allowsEmptyValues)
         signature.append(.option(definition))
     }
 }

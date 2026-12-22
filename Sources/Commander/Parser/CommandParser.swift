@@ -126,14 +126,10 @@ public struct CommandParser: Sendable {
         var consumed = attachedValue.map { [$0] } ?? []
         switch definition.parsing {
         case .singleValue:
-            if attachedValue != nil {
-                return consumed
+            if attachedValue == nil, index < tokens.count, case let .argument(value) = tokens[index] {
+                consumed.append(value)
+                index += 1
             }
-            guard index < tokens.count, case let .argument(value) = tokens[index] else {
-                throw CommanderError.missingValue(option: displayName)
-            }
-            consumed.append(value)
-            index += 1
         case .upToNextOption:
             while index < tokens.count, case let .argument(value) = tokens[index] {
                 consumed.append(value)
@@ -142,6 +138,13 @@ public struct CommandParser: Sendable {
         case .remaining:
             consumed.append(contentsOf: tokens[index...].map(\.rawValue))
             index = tokens.endIndex
+        }
+        // Check each occurrence before combining it with earlier values for the same label.
+        guard !consumed.isEmpty else { throw CommanderError.missingValue(option: displayName) }
+        if definition.parsing != .remaining, !definition.allowsEmptyValues,
+           consumed.contains(where: { $0.allSatisfy(\.isWhitespace) })
+        {
+            throw CommanderError.missingValue(option: displayName)
         }
         return consumed
     }

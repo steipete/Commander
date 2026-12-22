@@ -141,6 +141,8 @@ public struct OptionDefinition: Sendable, Equatable {
     public let parsing: OptionParsingStrategy
     /// Short spellings that may carry their value in the same token, such as `-Ddebug`.
     public let joinedShortNames: Set<Character>
+    /// Accept explicit blank strings. The remaining strategy always forwards raw arguments.
+    public let allowsEmptyValues: Bool
 
     public init(
         label: String,
@@ -150,6 +152,21 @@ public struct OptionDefinition: Sendable, Equatable {
         parsing: OptionParsingStrategy = .singleValue,
         joinedShortNames: Set<Character> = [])
     {
+        self.init(
+            label: label, names: names, help: help, isOptional: isOptional, parsing: parsing,
+            joinedShortNames: joinedShortNames, allowsEmptyValues: false)
+    }
+
+    public init(
+        label: String,
+        names: [CommanderName],
+        help: String? = nil,
+        isOptional: Bool = true,
+        parsing: OptionParsingStrategy = .singleValue,
+        joinedShortNames: Set<Character> = [],
+        allowsEmptyValues: Bool)
+    {
+        self.allowsEmptyValues = allowsEmptyValues
         self.label = label
         self.names = names
         self.help = help
