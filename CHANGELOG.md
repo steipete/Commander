@@ -4,7 +4,18 @@ All notable changes to Commander will be documented in this file.
 
 ## Unreleased
 
+## [0.5.0] - 2026-12-22
+
+**Highlights:** You can now pass text that starts with a dash and a space, as in `--text "- milk"`, without joining it to the option with `=`.
+
+### Changed
 - Accept separate dash-leading option values such as `--text "- milk"` and `--since -5d`. Exact registered names, help switches, long flag spellings and the `--` terminator still end value collection.
+
+### Compatibility
+
+While collecting values, `singleValue` and `upToNextOption` treat a dash-leading token as a value unless it is `--`, `-h`, a registered option or flag name or alias (including `=…` forms), or a long name matching `--[A-Za-z][A-Za-z0-9-]*` before any `=` (including `--help` and typos such as `--jsn`).
+
+With `upToNextOption`, `--text word -vj` now collects both `word` and `-vj`. To set two registered flags, write `--text word -v -j`.
 
 ## [0.4.0] - 2026-12-22
 
