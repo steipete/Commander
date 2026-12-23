@@ -52,6 +52,7 @@ public struct CommandParser: Sendable {
                         definition,
                         displayName: "--\(name)",
                         attachedValue: attachedValue,
+                        names: nameLookups,
                         tokens: tokens,
                         index: &index)
                     options[definition.label, default: []].append(contentsOf: consumed)
@@ -70,6 +71,7 @@ public struct CommandParser: Sendable {
                         definition,
                         displayName: "-\(name)",
                         attachedValue: suffix.isEmpty ? nil : String(value),
+                        names: nameLookups,
                         tokens: tokens,
                         index: &index)
                     options[definition.label, default: []].append(contentsOf: consumed)
@@ -120,18 +122,19 @@ public struct CommandParser: Sendable {
         _ definition: OptionDefinition,
         displayName: String,
         attachedValue: String?,
+        names: CommandSignatureIndex,
         tokens: [Token],
         index: inout Int) throws -> [String]
     {
         var consumed = attachedValue.map { [$0] } ?? []
         switch definition.parsing {
         case .singleValue:
-            if attachedValue == nil, index < tokens.count, case let .argument(value) = tokens[index] {
+            if attachedValue == nil, index < tokens.count, let value = names.optionValue(tokens[index]) {
                 consumed.append(value)
                 index += 1
             }
         case .upToNextOption:
-            while index < tokens.count, case let .argument(value) = tokens[index] {
+            while index < tokens.count, let value = names.optionValue(tokens[index]) {
                 consumed.append(value)
                 index += 1
             }
@@ -147,5 +150,27 @@ public struct CommandParser: Sendable {
             throw CommanderError.missingValue(option: displayName)
         }
         return consumed
+    }
+}
+
+extension CommandSignatureIndex {
+    fileprivate func optionValue(_ token: Token) -> String? {
+        switch token {
+        case .terminator:
+            return nil
+        case let .argument(value):
+            return value
+        case let .short(body):
+            guard body != "h" else { return nil }
+            if let name = body.first, body.count == 1 || body.dropFirst().first == "=",
+               self.optionShortNames.contains(name) || self.flagShortNames.contains(name)
+            {
+                return nil
+            }
+        case let .option(name, _):
+            guard self.options[.long(name)] == nil, self.flags[.long(name)] == nil,
+                  name.wholeMatch(of: /[A-Za-z][A-Za-z0-9-]*/) == nil else { return nil }
+        }
+        return token.rawValue
     }
 }

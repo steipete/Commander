@@ -4,6 +4,8 @@ All notable changes to Commander will be documented in this file.
 
 ## Unreleased
 
+- Accept separate dash-leading option values such as `--text "- milk"` and `--since -5d`. Exact registered names, help switches, long flag spellings and the `--` terminator still end value collection.
+
 ## [0.4.0] - 2026-12-22
 
 **Highlights:** Commander rejects blank option values by default. If your command uses `--title=""` to clear a title, declare `@Option(allowsEmptyValues: true)` for that option.
